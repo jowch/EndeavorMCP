@@ -127,7 +127,7 @@ function watch_worker!(session, nb)::Nothing
     return nothing
 end
 
-const _STOP_HOOK_PLUTO = (v"1.0.3", v"1.1.0")
+const _STOP_HOOK_PLUTO = (v"1.0.3", v"1.1.0", v"1.1.1", v"1.1.2")
 _stop_hook_ok() = pkgversion(Pluto) in _STOP_HOOK_PLUTO
 
 const _STOP_HOOK = quote
