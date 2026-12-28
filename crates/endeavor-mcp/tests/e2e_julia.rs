@@ -395,7 +395,7 @@ fn the_runtime_end_to_end() {
         socket.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
         write!(socket, "GET /sample/{escaped} HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n").unwrap();
         let mut reply = Vec::new();
-        socket.read_to_end(&mut reply).unwrap();
+        socket.read_to_end(&mut reply).unwrap_or_else(|e| panic!("Pluto's port dropped the /sample/ request instead of answering it: {e}"));
         let reply = String::from_utf8_lossy(&reply);
         assert!(reply.starts_with("HTTP/1.1 403"), "Pluto opened a file from outside its samples without the secret: {}", reply.lines().next().unwrap_or_default());
     });
