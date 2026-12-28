@@ -7,6 +7,9 @@ on:
 permissions:
   pull-requests: write
 
+concurrency:
+  group: pr-description-${{ github.event.pull_request.number }}
+
 jobs:
   strip-session-links:
     runs-on: ubuntu-latest
@@ -36,18 +39,14 @@ jobs:
                   kept.append(session_url.sub("https://claude.ai/code", line))
               while kept and not kept[-1].strip():
                   kept.pop()
-              return newline.join(kept)
+              final_newline = newline if body.endswith(("\n", "\r")) and kept else ""
+              return newline.join(kept) + final_newline
 
-          with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as f:
-              pull = json.load(f)["pull_request"]
-          body = pull["body"] or ""
-          if not session_url.search(body):
-              print("No session links.")
-          else:
+          def github(method, url, payload=None):
               request = urllib.request.Request(
-                  pull["url"],
-                  method="PATCH",
-                  data=json.dumps({"body": without_session_links(body)}).encode(),
+                  url,
+                  method=method,
+                  data=None if payload is None else json.dumps(payload).encode(),
                   headers={
                       "Authorization": "Bearer " + os.environ["GITHUB_TOKEN"],
                       "Accept": "application/vnd.github+json",
@@ -55,4 +54,13 @@ jobs:
                   },
               )
               with urllib.request.urlopen(request) as response:
-                  print("Removed session links:", response.status)
+                  return json.load(response)
+
+          with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as f:
+              pull_url = json.load(f)["pull_request"]["url"]
+          body = github("GET", pull_url)["body"] or ""
+          if not session_url.search(body):
+              print("No session links.")
+          else:
+              github("PATCH", pull_url, {"body": without_session_links(body)})
+              print("Removed session links.")
