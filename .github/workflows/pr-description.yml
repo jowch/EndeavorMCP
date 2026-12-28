@@ -1,0 +1,58 @@
+name: PR description
+
+on:
+  pull_request_target:
+    types: [opened, edited, reopened]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  strip-session-links:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Remove Claude session links
+        shell: python
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          import json, os, re, urllib.request
+
+          session_url = re.compile(r"https://claude\.ai/code/session_[A-Za-z0-9]+")
+          generated_with = re.compile(r"^🤖 Generated with \[Claude Code\]\([^)]*\)$")
+
+          def without_session_links(body):
+              newline = "\r\n" if "\r\n" in body else "\n"
+              lines = body.splitlines()
+              kept = []
+              for line in lines:
+                  if session_url.fullmatch(line.strip()):
+                      while kept and not kept[-1].strip():
+                          kept.pop()
+                      if kept and generated_with.match(kept[-1].strip()):
+                          kept.pop()
+                      continue
+                  kept.append(session_url.sub("https://claude.ai/code", line))
+              while kept and not kept[-1].strip():
+                  kept.pop()
+              return newline.join(kept)
+
+          with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as f:
+              pull = json.load(f)["pull_request"]
+          body = pull["body"] or ""
+          if not session_url.search(body):
+              print("No session links.")
+          else:
+              request = urllib.request.Request(
+                  pull["url"],
+                  method="PATCH",
+                  data=json.dumps({"body": without_session_links(body)}).encode(),
+                  headers={
+                      "Authorization": "Bearer " + os.environ["GITHUB_TOKEN"],
+                      "Accept": "application/vnd.github+json",
+                      "X-GitHub-Api-Version": "2022-11-28",
+                  },
+              )
+              with urllib.request.urlopen(request) as response:
+                  print("Removed session links:", response.status)
