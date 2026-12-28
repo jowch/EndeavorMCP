@@ -385,6 +385,21 @@ fn the_runtime_end_to_end() {
         assert_eq!(pong, [0x8A, 2, b'h', b'i'], "a pong through the core, both ways");
     });
 
+    step("Pluto's own port doesn't open a file from /sample/ without its secret", || {
+        let julia: Value = serde_json::from_str(&std::fs::read_to_string(state.join("julia.json")).unwrap()).unwrap();
+        let pluto_port = julia["pluto_port"].as_u64().unwrap();
+        let outside = lab.join("outside.json");
+        std::fs::write(&outside, "### A Pluto.jl notebook ###\n# v1.0.3\n\n# ╔═╡ 11111111-1111-1111-1111-111111111111\n1 + 1\n\n# ╔═╡ Cell order:\n# ╠═11111111-1111-1111-1111-111111111111\n").unwrap();
+        let escaped = format!("{}{}", "../".repeat(40), outside.display().to_string().trim_start_matches('/')).replace('/', "%2F");
+        let mut socket = std::net::TcpStream::connect(("127.0.0.1", pluto_port as u16)).unwrap();
+        socket.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
+        write!(socket, "GET /sample/{escaped} HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n").unwrap();
+        let mut reply = Vec::new();
+        socket.read_to_end(&mut reply).unwrap();
+        let reply = String::from_utf8_lossy(&reply);
+        assert!(reply.starts_with("HTTP/1.1 403"), "Pluto opened a file from outside its samples without the secret: {}", reply.lines().next().unwrap_or_default());
+    });
+
     step("the notebook view: Pluto's page in one piece, and a socket to the notebook", || {
         let mut view = |name: &str, arguments: Value| {
             let reply = rt.mcp(MAC, "tools/call", json!({ "name": name, "arguments": arguments }));
